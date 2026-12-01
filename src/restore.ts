@@ -99,20 +99,25 @@ export class Package {
       ? path.join(process.env.USERPROFILE!, ".cargo", "bin")
       : "/usr/local/bin";
 
-    // Also prepend install path to PATH var
-    // To prevent pre-existing install potentially clobbering this one
-    core.addPath(binDir);
-
     const binName = isWindows ? `${this.variant}.exe` : this.variant;
     const binPath = path.join(binDir, binName);
+    fs.mkdirSync(binDir, { recursive: true });
+    // Stage next to the final binary so the rename stays on the same filesystem.
+    const stagingDir = fs.mkdtempSync(path.join(binDir, ".ccache-install-"));
+    const stagedBinary = path.join(stagingDir, binName);
+    try {
+      await this.downloadAndExtract(
+        `${this.packageName}/${binName}`,
+        stagedBinary);
+      checkSha256Sum(stagedBinary, this.sha256);
+      await execShell(`chmod +x '${stagedBinary}'`);
+      fs.renameSync(stagedBinary, binPath);
+    } finally {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+    }
 
-    await this.downloadAndExtract(
-      `${this.packageName}/${binName}`,
-      binPath);
-
-    checkSha256Sum(binPath, this.sha256);
-
-    await execShell(`chmod +x '${binPath}'`);
+    // Prefer the verified installation to binaries elsewhere on PATH.
+    core.addPath(binDir);
   }
 
   /**
