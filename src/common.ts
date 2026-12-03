@@ -74,3 +74,11 @@ export function cacheDir(ccacheVariant: string): string {
     }
     throw Error("Unknown ccache variant: " + ccacheVariant);
 }
+
+/**
+ * sccache only accepts a number with an optional K, M, G or T suffix.
+ */
+export function toSccacheSize(size: string): string {
+    const match = size.trim().match(/^(\d+)\s*([kmgt])i?b?$/i);
+    return match ? `${match[1]}${match[2].toUpperCase()}` : size.trim();
+}

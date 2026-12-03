@@ -121,4 +121,12 @@ This program is free software; etc etc.`;
             {data: "Cache hits", header: true }, "254 / 4219", "6.02%"
         ]]);
     })
+
+    test('convert ccache style sizes for sccache', () => {
+        expect(common.toSccacheSize('500MB')).toEqual('500M');
+        expect(common.toSccacheSize('2GiB')).toEqual('2G');
+        expect(common.toSccacheSize('10g')).toEqual('10G');
+        expect(common.toSccacheSize('500M')).toEqual('500M');
+        expect(common.toSccacheSize('1024')).toEqual('1024');
+    });
 });
