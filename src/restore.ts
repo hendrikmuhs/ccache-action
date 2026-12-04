@@ -72,7 +72,7 @@ export class Package {
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ccache"));
     const dlName = path.join(tmp, this.artifact)
-    await execShell(`curl -L '${url}' -o '${dlName}'`)
+    await execShell(`curl --fail --location --retry 5 '${url}' -o '${dlName}'`)
 
     if (url.endsWith(".zip")) {
       await execShell(`unzip '${dlName}' -d '${tmp}'`)
