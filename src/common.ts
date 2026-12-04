@@ -1,6 +1,7 @@
 import path from "path";
-import {SummaryTableRow} from "@actions/core/lib/summary";
 import * as core from "@actions/core";
+
+type SummaryTableRow = Parameters<typeof core.summary.addTable>[0][number];
 
 type Version = [number,number,number];
 
@@ -72,4 +73,12 @@ export function cacheDir(ccacheVariant: string): string {
         return process.env.SCCACHE_DIR || path.join(ghWorkSpace, ".sccache");
     }
     throw Error("Unknown ccache variant: " + ccacheVariant);
+}
+
+/**
+ * sccache only accepts a number with an optional K, M, G or T suffix.
+ */
+export function toSccacheSize(size: string): string {
+    const match = size.trim().match(/^(\d+)\s*([kmgt])i?b?$/i);
+    return match ? `${match[1]}${match[2].toUpperCase()}` : size.trim();
 }
