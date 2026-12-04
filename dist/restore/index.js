@@ -99398,6 +99398,13 @@ function cacheDir(ccacheVariant) {
     }
     throw Error("Unknown ccache variant: " + ccacheVariant);
 }
+/**
+ * sccache only accepts a number with an optional K, M, G or T suffix.
+ */
+function toSccacheSize(size) {
+    const match = size.trim().match(/^(\d+)\s*([kmgt])i?b?$/i);
+    return match ? `${match[1]}${match[2].toUpperCase()}` : size.trim();
+}
 
 ;// CONCATENATED MODULE: ./src/restore.ts
 
@@ -99717,7 +99724,7 @@ async function configure(ccacheVariant, platform) {
         await execShell("ccache -p");
     }
     else {
-        const options = `SCCACHE_IDLE_TIMEOUT=0 SCCACHE_DIR='${cacheDir(ccacheVariant)}' SCCACHE_CACHE_SIZE='${maxSize}'`;
+        const options = `SCCACHE_IDLE_TIMEOUT=0 SCCACHE_DIR='${cacheDir(ccacheVariant)}' SCCACHE_CACHE_SIZE='${toSccacheSize(maxSize)}'`;
         await execShell(`env ${options} sccache --start-server`);
     }
 }

@@ -7,7 +7,7 @@ import * as io from "@actions/io";
 import * as exec from "@actions/exec";
 import * as process from "process";
 import * as cache from "@actions/cache";
-import { cacheDir } from "./common";
+import { cacheDir, toSccacheSize } from "./common";
 
 export enum VARIANT {
   SCCACHE = "sccache",
@@ -366,7 +366,7 @@ async function configure(ccacheVariant: string, platform: string): Promise<void>
     core.info("Ccache config:");
     await execShell("ccache -p");
   } else {
-    const options = `SCCACHE_IDLE_TIMEOUT=0 SCCACHE_DIR='${cacheDir(ccacheVariant)}' SCCACHE_CACHE_SIZE='${maxSize}'`;
+    const options = `SCCACHE_IDLE_TIMEOUT=0 SCCACHE_DIR='${cacheDir(ccacheVariant)}' SCCACHE_CACHE_SIZE='${toSccacheSize(maxSize)}'`;
     await execShell(`env ${options} sccache --start-server`);
   }
 }
