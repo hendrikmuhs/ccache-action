@@ -99492,14 +99492,23 @@ class Package {
         const binDir = isWindows
             ? external_path_default().join(external_process_namespaceObject.env.USERPROFILE, ".cargo", "bin")
             : "/usr/local/bin";
-        // Also prepend install path to PATH var
-        // To prevent pre-existing install potentially clobbering this one
-        addPath(binDir);
         const binName = isWindows ? `${this.variant}.exe` : this.variant;
         const binPath = external_path_default().join(binDir, binName);
-        await this.downloadAndExtract(`${this.packageName}/${binName}`, binPath);
-        checkSha256Sum(binPath, this.sha256);
-        await execShell(`chmod +x '${binPath}'`);
+        external_fs_default().mkdirSync(binDir, { recursive: true });
+        // Stage next to the final binary so the rename stays on the same filesystem.
+        const stagingDir = external_fs_default().mkdtempSync(external_path_default().join(binDir, ".ccache-install-"));
+        const stagedBinary = external_path_default().join(stagingDir, binName);
+        try {
+            await this.downloadAndExtract(`${this.packageName}/${binName}`, stagedBinary);
+            checkSha256Sum(stagedBinary, this.sha256);
+            await execShell(`chmod +x '${stagedBinary}'`);
+            external_fs_default().renameSync(stagedBinary, binPath);
+        }
+        finally {
+            external_fs_default().rmSync(stagingDir, { recursive: true, force: true });
+        }
+        // Prefer the verified installation to binaries elsewhere on PATH.
+        addPath(binDir);
     }
     /**
      * Attempt to install this package from the package manager.
