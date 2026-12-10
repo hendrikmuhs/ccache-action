@@ -75,7 +75,13 @@ export class Package {
     await execShell(`curl --fail --location --retry 5 '${url}' -o '${dlName}'`)
 
     if (url.endsWith(".zip")) {
-      await execShell(`unzip '${dlName}' -d '${tmp}'`)
+      if (this.platform === PLATFORM.WINDOWS) {
+        // Git for Windows no longer ships unzip, so use the bsdtar that Windows includes.
+        const systemTar = path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
+        await exec.exec(systemTar, ["-xf", dlName, "-C", tmp])
+      }
+      else
+        await execShell(`unzip '${dlName}' -d '${tmp}'`)
       fs.copyFileSync(path.join(tmp, srcFile), dstFile)
       fs.rmSync(tmp, { recursive: true })
     } else {

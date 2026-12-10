@@ -89,3 +89,32 @@ describe("binary installation", () => {
     expect(fs.readdirSync(binDir)).toEqual(["sccache.exe"]);
   });
 });
+describe("zip extraction", () => {
+  beforeEach(() => {
+    mockExec.mockReset().mockResolvedValue(0);
+  });
+
+  test("uses the Windows tar on Windows", async () => {
+    const pkg = new Package(VARIANT.CCACHE, ARCH.X86_64, PLATFORM.WINDOWS, {
+      url: "https://example.org/ccache.zip",
+      sha256: "",
+      dir: "ccache",
+      artifact: "ccache.zip",
+    });
+    const tar = path.join("C:\\Windows", "System32", "tar.exe");
+    mockExec.mockImplementation(async (command, args) => {
+      if (command === tar) {
+        const tmp = (args as string[])[3];
+        fs.mkdirSync(path.join(tmp, "ccache"), { recursive: true });
+        fs.writeFileSync(path.join(tmp, "ccache", "ccache.exe"), replacementBinary);
+      }
+      return 0;
+    });
+    const destination = path.join(testProfile, "extracted", "ccache.exe");
+
+    await pkg.downloadAndExtract(path.join("ccache", "ccache.exe"), destination);
+    expect(mockExec).toHaveBeenCalledWith(tar, ["-xf", expect.stringMatching(/ccache\.zip$/), "-C", expect.any(String)]);
+    expect(mockExec.mock.calls.some(([, args]) => (args as string[]).join(" ").includes("unzip"))).toBe(false);
+    expect(fs.readFileSync(destination)).toEqual(replacementBinary);
+  });
+});

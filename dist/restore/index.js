@@ -99493,7 +99493,13 @@ class Package {
         const dlName = external_path_default().join(tmp, this.artifact);
         await execShell(`curl --fail --location --retry 5 '${url}' -o '${dlName}'`);
         if (url.endsWith(".zip")) {
-            await execShell(`unzip '${dlName}' -d '${tmp}'`);
+            if (this.platform === PLATFORM.WINDOWS) {
+                // Git for Windows no longer ships unzip, so use the bsdtar that Windows includes.
+                const systemTar = external_path_default().join(external_process_namespaceObject.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+                await exec_exec(systemTar, ["-xf", dlName, "-C", tmp]);
+            }
+            else
+                await execShell(`unzip '${dlName}' -d '${tmp}'`);
             external_fs_default().copyFileSync(external_path_default().join(tmp, srcFile), dstFile);
             external_fs_default().rmSync(tmp, { recursive: true });
         }
