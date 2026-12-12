@@ -99493,7 +99493,13 @@ class Package {
         const dlName = external_path_default().join(tmp, this.artifact);
         await execShell(`curl --fail --location --retry 5 '${url}' -o '${dlName}'`);
         if (url.endsWith(".zip")) {
-            await execShell(`unzip '${dlName}' -d '${tmp}'`);
+            if (this.platform === PLATFORM.WINDOWS) {
+                const tar = external_path_default().join(external_process_namespaceObject.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+                await exec_exec(`"${tar}"`, ["-xf", dlName, "-C", tmp, srcFile]);
+            }
+            else {
+                await execShell(`unzip '${dlName}' -d '${tmp}'`);
+            }
             external_fs_default().copyFileSync(external_path_default().join(tmp, srcFile), dstFile);
             external_fs_default().rmSync(tmp, { recursive: true });
         }

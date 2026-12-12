@@ -75,7 +75,12 @@ export class Package {
     await execShell(`curl --fail --location --retry 5 '${url}' -o '${dlName}'`)
 
     if (url.endsWith(".zip")) {
-      await execShell(`unzip '${dlName}' -d '${tmp}'`)
+      if (this.platform === PLATFORM.WINDOWS) {
+        const tar = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+        await exec.exec(`"${tar}"`, ["-xf", dlName, "-C", tmp, srcFile]);
+      } else {
+        await execShell(`unzip '${dlName}' -d '${tmp}'`)
+      }
       fs.copyFileSync(path.join(tmp, srcFile), dstFile)
       fs.rmSync(tmp, { recursive: true })
     } else {
