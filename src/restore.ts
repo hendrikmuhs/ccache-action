@@ -142,6 +142,8 @@ export class Package {
 
     switch (this.platform) {
       case PLATFORM.DARWIN:
+        // Use the universal GitHub release on both Intel and Apple Silicon.
+        if (pkg === VARIANT.CCACHE) return false
         updateCmd = "brew update"
         installCmd = "brew install"
         break

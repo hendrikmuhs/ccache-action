@@ -49,6 +49,21 @@ describe("binary installation", () => {
     fs.rmSync(testProfile, { recursive: true, force: true });
   });
 
+  test.each([ARCH.X86_64, ARCH.AARCH64])("installs macOS ccache from a release without Homebrew on %s", async arch => {
+    const pkg = new Package(VARIANT.CCACHE, arch, PLATFORM.DARWIN, {
+      url: "https://example.org/ccache-darwin.tar.gz",
+      sha256: "unused",
+      dir: "ccache-darwin",
+      artifact: "ccache-darwin.tar.gz",
+    });
+    const installBinary = jest.spyOn(pkg, "installBinary").mockResolvedValue(undefined);
+
+    await pkg.installAuto();
+
+    expect(installBinary).toHaveBeenCalledTimes(1);
+    expect(mockExec).not.toHaveBeenCalled();
+  });
+
   test("preserves an existing executable after partial extraction", async () => {
     const pkg = makePackage();
     jest.spyOn(pkg, "downloadAndExtract").mockImplementation(async (_source, destination) => {
