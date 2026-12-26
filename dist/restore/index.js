@@ -99464,6 +99464,11 @@ var INSTALL_METHOD;
     INSTALL_METHOD["DETECT"] = "detect";
     INSTALL_METHOD["NO"] = "no";
 })(INSTALL_METHOD || (INSTALL_METHOD = {}));
+const PACKAGE_MANAGER_MAX_ATTEMPTS = 3;
+const PACKAGE_MANAGER_RETRY_DELAY_MS = 1000;
+function restore_sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
 class Package {
     constructor(variant, arch, platform, metadata) {
         this.variant = variant;
@@ -99547,6 +99552,7 @@ class Package {
         const shouldUpdate = getBooleanInput("update-package-index");
         const pkg = this.variant;
         let updateCmd;
+        let preInstallCmd;
         let installCmd;
         let needSudo = false;
         // some distros don't have sccache
@@ -99572,7 +99578,7 @@ class Package {
                     updateCmd = "dnf check-update";
                     installCmd = "dnf install -y";
                     // ccache needs epel repo
-                    await execShell(`${installCmd} epel-release`);
+                    preInstallCmd = `${installCmd} epel-release`;
                 }
                 else if (await which("pacman")) {
                     // arch frequently upgrades glibc and such
@@ -99586,18 +99592,29 @@ class Package {
                 // Well, it has chocolatey, but it doesn't work right with ARM
                 return false;
         }
-        if (pkg === VARIANT.SCCACHE && !hasSccache)
+        if (!installCmd || (pkg === VARIANT.SCCACHE && !hasSccache))
             return false;
-        let execFunc = needSudo ? execShellSudo : execShell;
-        try {
-            if (shouldUpdate)
-                await execFunc(`${updateCmd}`);
-            await execFunc(`${installCmd} ${pkg}`);
+        const execFunc = needSudo ? execShellSudo : execShell;
+        let lastError;
+        for (let attempt = 1; attempt <= PACKAGE_MANAGER_MAX_ATTEMPTS; attempt++) {
+            try {
+                if (shouldUpdate && updateCmd)
+                    await execFunc(updateCmd);
+                if (preInstallCmd)
+                    await execFunc(preInstallCmd);
+                await execFunc(`${installCmd} ${pkg}`);
+                return Boolean(await which(pkg));
+            }
+            catch (error) {
+                lastError = error;
+                if (attempt < PACKAGE_MANAGER_MAX_ATTEMPTS) {
+                    warning(`Package manager install attempt ${attempt}/${PACKAGE_MANAGER_MAX_ATTEMPTS} failed: ${error}. Retrying...`);
+                    await restore_sleep(PACKAGE_MANAGER_RETRY_DELAY_MS * attempt);
+                }
+            }
         }
-        catch (error) {
-            throw new Error(getPackageManagerError(error));
-        }
-        return Boolean(await which(pkg));
+        warning(`${getPackageManagerError(lastError)} Falling back to binary installation.`);
+        return false;
     }
     async installAuto() {
         if (!await this.installPackageManager()) {

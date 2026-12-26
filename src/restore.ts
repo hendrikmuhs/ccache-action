@@ -33,6 +33,13 @@ export enum INSTALL_METHOD {
   NO = "no"
 }
 
+const PACKAGE_MANAGER_MAX_ATTEMPTS = 3;
+const PACKAGE_MANAGER_RETRY_DELAY_MS = 1000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 interface PackageMetadata {
   url: string;
   sha256: string;
@@ -133,59 +140,72 @@ export class Package {
     const shouldUpdate = core.getBooleanInput("update-package-index");
     const pkg: string = this.variant
 
-    let updateCmd
-    let installCmd
-    let needSudo = false
+    let updateCmd: string | undefined;
+    let preInstallCmd: string | undefined;
+    let installCmd: string | undefined;
+    let needSudo = false;
 
     // some distros don't have sccache
-    let hasSccache = true
+    let hasSccache = true;
 
     switch (this.platform) {
       case PLATFORM.DARWIN:
-        updateCmd = "brew update"
-        installCmd = "brew install"
-        break
+        updateCmd = "brew update";
+        installCmd = "brew install";
+        break;
       case PLATFORM.LINUX:
         if (await io.which("apt-get")) {
-          updateCmd = "apt-get update"
-          installCmd = "apt-get install -y"
-          hasSccache = false
-          needSudo = true
+          updateCmd = "apt-get update";
+          installCmd = "apt-get install -y";
+          hasSccache = false;
+          needSudo = true;
         } else if (await io.which("apk")) {
-          updateCmd = "apk update"
-          installCmd = "apk add"
-          hasSccache = false
+          updateCmd = "apk update";
+          installCmd = "apk add";
+          hasSccache = false;
         } else if (await io.which("dnf")) {
-          updateCmd = "dnf check-update"
-          installCmd = "dnf install -y"
+          updateCmd = "dnf check-update";
+          installCmd = "dnf install -y";
 
           // ccache needs epel repo
-          await execShell(`${installCmd} epel-release`)
+          preInstallCmd = `${installCmd} epel-release`;
         } else if (await io.which("pacman")) {
           // arch frequently upgrades glibc and such
           // partial updates will break things if you don't pass -u!
-          updateCmd = "pacman -Syu --noconfirm --needed"
-          installCmd = "pacman -S --noconfirm --needed"
+          updateCmd = "pacman -Syu --noconfirm --needed";
+          installCmd = "pacman -S --noconfirm --needed";
         }
-        break
+        break;
       case PLATFORM.WINDOWS:
         // Windows doesn't have a good package manager
         // Well, it has chocolatey, but it doesn't work right with ARM
-        return false
+        return false;
     }
 
-    if (pkg === VARIANT.SCCACHE && !hasSccache) return false
+    if (!installCmd || (pkg === VARIANT.SCCACHE && !hasSccache)) return false;
 
-    let execFunc = needSudo ? execShellSudo : execShell
+    const execFunc = needSudo ? execShellSudo : execShell;
+    let lastError: unknown;
 
-    try {
-      if (shouldUpdate) await execFunc(`${updateCmd}`)
-      await execFunc(`${installCmd} ${pkg}`)
-    } catch (error) {
-      throw new Error(getPackageManagerError(error));
+    for (let attempt = 1; attempt <= PACKAGE_MANAGER_MAX_ATTEMPTS; attempt++) {
+      try {
+        if (shouldUpdate && updateCmd) await execFunc(updateCmd);
+        if (preInstallCmd) await execFunc(preInstallCmd);
+        await execFunc(`${installCmd} ${pkg}`);
+        return Boolean(await io.which(pkg));
+      } catch (error) {
+        lastError = error;
+        if (attempt < PACKAGE_MANAGER_MAX_ATTEMPTS) {
+          core.warning(
+            `Package manager install attempt ${attempt}/${PACKAGE_MANAGER_MAX_ATTEMPTS} failed: ${error}. Retrying...`
+          );
+          await sleep(PACKAGE_MANAGER_RETRY_DELAY_MS * attempt);
+        }
+      }
     }
 
-    return Boolean(await io.which(pkg))
+    core.warning(`${getPackageManagerError(lastError)} Falling back to binary installation.`);
+    return false;
   }
 
   async installAuto(): Promise<void> {
