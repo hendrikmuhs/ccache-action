@@ -2,7 +2,7 @@ import crypto from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { afterAll, beforeEach, describe, expect, jest, test } from "@jest/globals";
+import { afterAll, afterEach, beforeEach, describe, expect, jest, test } from "@jest/globals";
 
 const testProfile = fs.mkdtempSync(path.join(os.tmpdir(), "ccache-install-test-"));
 const binDir = path.join(testProfile, ".cargo", "bin");
@@ -19,14 +19,17 @@ jest.unstable_mockModule("@actions/core", () => ({
   addPath: mockAddPath,
   getInput: jest.fn().mockReturnValue(""),
   getBooleanInput: jest.fn().mockReturnValue(false),
+  info: jest.fn(),
   saveState: jest.fn(),
   setFailed: jest.fn(),
   startGroup: jest.fn(),
 }));
 jest.unstable_mockModule("@actions/exec", () => ({ exec: mockExec }));
-jest.unstable_mockModule("@actions/cache", () => ({}));
+jest.unstable_mockModule("@actions/cache", () => ({ restoreCache: jest.fn() }));
 
-const { ARCH, Package, PLATFORM, VARIANT } = await import("../src/restore");
+const core = await import("@actions/core");
+const cache = await import("@actions/cache");
+const { ARCH, Package, PLATFORM, VARIANT, restore } = await import("../src/restore");
 
 function makePackage() {
   return new Package(VARIANT.SCCACHE, ARCH.X86_64, PLATFORM.WINDOWS, {
@@ -36,6 +39,48 @@ function makePackage() {
     artifact: "cache.tar.gz",
   });
 }
+
+describe("restored key", () => {
+  const previousCcacheDir = process.env.CCACHE_DIR;
+  let dir: string;
+
+  beforeEach(() => {
+    dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ccache-restore-test-")), "cache");
+    process.env.CCACHE_DIR = dir;
+    jest.mocked(core.getBooleanInput).mockReturnValue(true);
+    jest.mocked(core.saveState).mockClear();
+    jest.mocked(cache.restoreCache).mockReset().mockImplementation(async () => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "restored"), "");
+      return "ccache-2026";
+    });
+  });
+
+  afterEach(() => {
+    fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    jest.mocked(core.getBooleanInput).mockReturnValue(false);
+    if (previousCcacheDir === undefined) {
+      delete process.env.CCACHE_DIR;
+    } else {
+      process.env.CCACHE_DIR = previousCcacheDir;
+    }
+  });
+
+  test.each([
+    ["is recorded if the cache directory is missing", () => {}, true],
+    ["is recorded if the cache directory is empty", () => fs.mkdirSync(dir), true],
+    ["is not recorded if the cache directory already has files", () => {
+      fs.mkdirSync(dir);
+      fs.writeFileSync(path.join(dir, "local"), "");
+    }, false],
+  ])("%s", async (_name, prepare, recorded) => {
+    prepare();
+    await restore("ccache");
+    expect(cache.restoreCache).toHaveBeenCalled();
+    const keys = jest.mocked(core.saveState).mock.calls.filter(([name]) => name === "restoredKey");
+    expect(keys).toEqual(recorded ? [["restoredKey", "ccache-2026"]] : []);
+  });
+});
 
 describe("binary installation", () => {
   beforeEach(() => {

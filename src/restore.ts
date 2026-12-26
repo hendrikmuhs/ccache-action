@@ -317,7 +317,15 @@ function getPackageManagerError(error: Error | unknown): string {
 
 // based on https://cristianadam.eu/20200113/speeding-up-c-plus-plus-github-actions-using-ccache/
 
-async function restore(ccacheVariant: string): Promise<void> {
+function isMissingOrEmpty(dir: string): boolean {
+  try {
+    return fs.readdirSync(dir).length === 0;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
+}
+
+export async function restore(ccacheVariant: string): Promise<void> {
   const inputs = {
     primaryKey: core.getInput("key"),
     // https://github.com/actions/cache/blob/73cb7e04054996a98d39095c0b7821a73fb5b3ea/src/utils/actionUtils.ts#L56
@@ -337,9 +345,14 @@ async function restore(ccacheVariant: string): Promise<void> {
     core.info("Restore set to false, skip restoring cache.");
     return;
   }
+  const startedEmpty = isMissingOrEmpty(paths[0]);
   const restoredWith = await cache.restoreCache(paths, primaryKey, restoreKeys);
   if (restoredWith) {
     core.info(`Restored from cache key "${restoredWith}".`);
+    // The restored statistics do not count files that were already in the directory.
+    if (startedEmpty) {
+      core.saveState("restoredKey", restoredWith);
+    }
     if (SELF_CI) {
       core.setOutput("test-cache-hit", true)
     }
@@ -428,6 +441,14 @@ async function runInner(): Promise<void> {
   core.startGroup(`Configure ${ccacheVariant}, ${process.platform}`);
   await configure(ccacheVariant, process.platform);
   await execShell(`${ccacheVariant} -z`);
+  if (ccacheVariant === "ccache") {
+    const stats = await exec.getExecOutput("ccache", ["--print-stats"], {silent: true, ignoreReturnCode: true});
+    core.saveState("restoredStats", stats.stdout);
+    // A later use in the same job overwrites and resets the shared statistics.
+    const useId = crypto.randomUUID();
+    core.saveState("useId", useId);
+    core.exportVariable("CCACHE_ACTION_LAST_USE", useId);
+  }
   core.endGroup();
 }
 

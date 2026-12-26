@@ -38375,6 +38375,7 @@ __nccwpck_require__.d(__webpack_exports__, {
   UnknownPackage: () => (/* binding */ UnknownPackage),
   VARIANT: () => (/* binding */ VARIANT),
   "default": () => (/* binding */ src_restore),
+  restore: () => (/* binding */ restore),
   selectMethod: () => (/* binding */ selectMethod),
   selectPackage: () => (/* binding */ selectPackage),
   selectVariant: () => (/* binding */ selectVariant)
@@ -38584,7 +38585,7 @@ var external_path_default = /*#__PURE__*/__nccwpck_require__.n(external_path_nam
  * Sanitizes an input into a string so it can be passed into issueCommand safely
  * @param input input to sanitize into a string
  */
-function utils_toCommandValue(input) {
+function toCommandValue(input) {
     if (input === null || input === undefined) {
         return '';
     }
@@ -38691,13 +38692,13 @@ class Command {
     }
 }
 function escapeData(s) {
-    return utils_toCommandValue(s)
+    return toCommandValue(s)
         .replace(/%/g, '%25')
         .replace(/\r/g, '%0D')
         .replace(/\n/g, '%0A');
 }
 function escapeProperty(s) {
-    return utils_toCommandValue(s)
+    return toCommandValue(s)
         .replace(/%/g, '%25')
         .replace(/\r/g, '%0D')
         .replace(/\n/g, '%0A')
@@ -38713,7 +38714,7 @@ function escapeProperty(s) {
 
 
 
-function file_command_issueFileCommand(command, message) {
+function issueFileCommand(command, message) {
     const filePath = process.env[`GITHUB_${command}`];
     if (!filePath) {
         throw new Error(`Unable to find environment variable for file command ${command}`);
@@ -38721,13 +38722,13 @@ function file_command_issueFileCommand(command, message) {
     if (!external_fs_namespaceObject.existsSync(filePath)) {
         throw new Error(`Missing file at path: ${filePath}`);
     }
-    external_fs_namespaceObject.appendFileSync(filePath, `${utils_toCommandValue(message)}${external_os_.EOL}`, {
+    external_fs_namespaceObject.appendFileSync(filePath, `${toCommandValue(message)}${external_os_.EOL}`, {
         encoding: 'utf8'
     });
 }
-function file_command_prepareKeyValueMessage(key, value) {
+function prepareKeyValueMessage(key, value) {
     const delimiter = `ghadelimiter_${external_crypto_namespaceObject.randomUUID()}`;
-    const convertedValue = utils_toCommandValue(value);
+    const convertedValue = toCommandValue(value);
     // These should realistically never happen, but just in case someone finds a
     // way to exploit uuid generation let's not allow keys or values that contain
     // the delimiter.
@@ -41104,8 +41105,8 @@ function getExecOutput(commandLine, args, options) {
         let stdout = '';
         let stderr = '';
         //Using string decoder covers the case where a mult-byte character is split
-        const stdoutDecoder = new StringDecoder('utf8');
-        const stderrDecoder = new StringDecoder('utf8');
+        const stdoutDecoder = new external_string_decoder_.StringDecoder('utf8');
+        const stderrDecoder = new external_string_decoder_.StringDecoder('utf8');
         const originalStdoutListener = (_a = options === null || options === void 0 ? void 0 : options.listeners) === null || _a === void 0 ? void 0 : _a.stdout;
         const originalStdErrListener = (_b = options === null || options === void 0 ? void 0 : options.listeners) === null || _b === void 0 ? void 0 : _b.stderr;
         const stdErrListener = (data) => {
@@ -41244,7 +41245,7 @@ function exportVariable(name, val) {
     if (filePath) {
         return issueFileCommand('ENV', prepareKeyValueMessage(name, val));
     }
-    issueCommand('set-env', { name }, convertedVal);
+    command_issueCommand('set-env', { name }, convertedVal);
 }
 /**
  * Registers a secret which will get masked from logs
@@ -41285,7 +41286,7 @@ function core_setSecret(secret) {
 function addPath(inputPath) {
     const filePath = process.env['GITHUB_PATH'] || '';
     if (filePath) {
-        file_command_issueFileCommand('PATH', inputPath);
+        issueFileCommand('PATH', inputPath);
     }
     else {
         command_issueCommand('add-path', {}, inputPath);
@@ -41359,10 +41360,10 @@ function getBooleanInput(name, options) {
 function setOutput(name, value) {
     const filePath = process.env['GITHUB_OUTPUT'] || '';
     if (filePath) {
-        return file_command_issueFileCommand('OUTPUT', file_command_prepareKeyValueMessage(name, value));
+        return issueFileCommand('OUTPUT', prepareKeyValueMessage(name, value));
     }
     process.stdout.write(external_os_.EOL);
-    command_issueCommand('set-output', { name }, utils_toCommandValue(value));
+    command_issueCommand('set-output', { name }, toCommandValue(value));
 }
 /**
  * Enables or disables the echoing of commands into stdout for the rest of the step.
@@ -41481,9 +41482,9 @@ function group(name, fn) {
 function saveState(name, value) {
     const filePath = process.env['GITHUB_STATE'] || '';
     if (filePath) {
-        return file_command_issueFileCommand('STATE', file_command_prepareKeyValueMessage(name, value));
+        return issueFileCommand('STATE', prepareKeyValueMessage(name, value));
     }
-    command_issueCommand('save-state', { name }, utils_toCommandValue(value));
+    command_issueCommand('save-state', { name }, toCommandValue(value));
 }
 /**
  * Gets the value of an state set by this action's main execution.
@@ -99411,6 +99412,24 @@ function formatStatsAsTable(statsJson) {
         [{ data: "Cache hits", header: true }, `${hits} / ${total}`, `${((hits / total) * 100).toPrecision(3)}%`]
     ];
 }
+/**
+ * Compare two outputs of ccache --print-stats, the first taken right after "ccache -z".
+ * Returns true only if the job had hits, no misses, and wrote nothing. Anything unclear counts as changed:
+ *  - local_storage_write also counts manifests written after a preprocessed hit. ccache reports it since 4.7.
+ *  - stats_zeroed_timestamp differs if the statistics were reset again by the workflow.
+ *  - the number of files and the size differ if files were removed.
+ */
+function isCacheUnchanged(statsBefore, statsAfter) {
+    const parse = (stats) => new Map([...stats.matchAll(/^(\w+)\t(\d+)\r?$/gm)].map(m => [m[1], Number.parseInt(m[2])]));
+    const before = parse(statsBefore);
+    const after = parse(statsAfter);
+    const isSame = (name) => after.has(name) && after.get(name) === before.get(name);
+    const hits = (after.get("direct_cache_hit") ?? 0) + (after.get("preprocessed_cache_hit") ?? 0);
+    return hits > 0
+        && after.get("cache_miss") === 0
+        && after.get("local_storage_write") === 0
+        && ["stats_zeroed_timestamp", "files_in_cache", "cache_size_kibibyte"].every(isSame);
+}
 function cacheDir(ccacheVariant) {
     const ghWorkSpace = process.env.GITHUB_WORKSPACE || "unreachable, make ncc happy";
     if (ccacheVariant === "ccache") {
@@ -99706,6 +99725,14 @@ function getPackageManagerError(error) {
         "(either update it manually before running ccache-action or set 'update-package-index' option to 'true')");
 }
 // based on https://cristianadam.eu/20200113/speeding-up-c-plus-plus-github-actions-using-ccache/
+function isMissingOrEmpty(dir) {
+    try {
+        return external_fs_default().readdirSync(dir).length === 0;
+    }
+    catch (error) {
+        return error.code === "ENOENT";
+    }
+}
 async function restore(ccacheVariant) {
     const inputs = {
         primaryKey: getInput("key"),
@@ -99723,9 +99750,14 @@ async function restore(ccacheVariant) {
         info("Restore set to false, skip restoring cache.");
         return;
     }
+    const startedEmpty = isMissingOrEmpty(paths[0]);
     const restoredWith = await restoreCache(paths, primaryKey, restoreKeys);
     if (restoredWith) {
         info(`Restored from cache key "${restoredWith}".`);
+        // The restored statistics do not count files that were already in the directory.
+        if (startedEmpty) {
+            saveState("restoredKey", restoredWith);
+        }
         if (SELF_CI) {
             setOutput("test-cache-hit", true);
         }
@@ -99806,6 +99838,14 @@ async function runInner() {
     startGroup(`Configure ${ccacheVariant}, ${external_process_namespaceObject.platform}`);
     await configure(ccacheVariant, external_process_namespaceObject.platform);
     await execShell(`${ccacheVariant} -z`);
+    if (ccacheVariant === "ccache") {
+        const stats = await getExecOutput("ccache", ["--print-stats"], { silent: true, ignoreReturnCode: true });
+        saveState("restoredStats", stats.stdout);
+        // A later use in the same job overwrites and resets the shared statistics.
+        const useId = external_crypto_default().randomUUID();
+        saveState("useId", useId);
+        exportVariable("CCACHE_ACTION_LAST_USE", useId);
+    }
     endGroup();
 }
 async function run() {

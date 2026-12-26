@@ -64,6 +64,27 @@ export async function evictOldFiles(age : number, unit : common.AgeUnit) : Promi
   }
 }
 
+/**
+ * Get if the next job can restore the same content without a new save.
+ */
+async function restoredCacheIsUnchanged(ccacheVariant : string, primaryKey : string, paths : string[]) : Promise<boolean> {
+  const restoredKey = core.getState("restoredKey");
+  if (ccacheVariant !== "ccache" || core.getState("evictOldFiles") || !restoredKey.startsWith(primaryKey)) {
+    return false;
+  }
+  if (core.getState("useId") !== process.env.CCACHE_ACTION_LAST_USE) {
+    return false;
+  }
+
+  const stats = await exec.getExecOutput("ccache", ["--print-stats"], {silent: true, ignoreReturnCode: true});
+  if (!common.isCacheUnchanged(core.getState("restoredStats"), stats.stdout)) {
+    return false;
+  }
+
+  // Some workflows delete the restored cache before this step, and GitHub may have evicted it.
+  return await cache.restoreCache(paths, restoredKey, [], {lookupOnly: true}) === restoredKey;
+}
+
 async function run(earlyExit : boolean | undefined) : Promise<void> {
   try {
     const ccacheVariant = core.getState("ccacheVariant");
@@ -116,8 +137,12 @@ async function run(earlyExit : boolean | undefined) : Promise<void> {
       }
     }
 
+    const paths = [common.cacheDir(ccacheVariant)];
+
     if (await ccacheIsEmpty(ccacheVariant, ccacheKnowsVerbosityFlag)) {
       core.info("Not saving cache because no objects are cached.");
+    } else if (await restoredCacheIsUnchanged(ccacheVariant, primaryKey, paths)) {
+      core.info(`Not saving cache because nothing changed since "${core.getState("restoredKey")}" was restored.`);
     } else {
       let saveKey = primaryKey;
       if (core.getState("appendTimestamp") == "true") {
@@ -125,8 +150,6 @@ async function run(earlyExit : boolean | undefined) : Promise<void> {
       } else {
         core.debug("Not appending timestamp because 'append-timestamp' is not set to 'true'.");
       }
-
-      const paths = [common.cacheDir(ccacheVariant)];
 
       core.info(`Save cache using key "${saveKey}".`);
       await cache.saveCache(paths, saveKey);
