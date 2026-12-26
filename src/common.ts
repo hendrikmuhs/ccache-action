@@ -65,6 +65,29 @@ export function formatStatsAsTable(statsJson: string) : SummaryTableRow[] | null
     ];
 }
 
+/**
+ * Compare two outputs of ccache --print-stats, the first taken right after "ccache -z".
+ * Returns true only if the job had hits, no misses, and wrote nothing. Anything unclear counts as changed:
+ *  - local_storage_write also counts manifests written after a preprocessed hit. ccache reports it since 4.7.
+ *  - stats_zeroed_timestamp differs if the statistics were reset again by the workflow.
+ *  - the number of files and the size differ if files were removed.
+ */
+export function isCacheUnchanged(statsBefore: string, statsAfter: string): boolean {
+    const parse = (stats: string) => new Map(
+        [...stats.matchAll(/^(\w+)\t(\d+)\r?$/gm)].map(m => [m[1], Number.parseInt(m[2])])
+    );
+    const before = parse(statsBefore);
+    const after = parse(statsAfter);
+
+    const isSame = (name: string) => after.has(name) && after.get(name) === before.get(name);
+    const hits = (after.get("direct_cache_hit") ?? 0) + (after.get("preprocessed_cache_hit") ?? 0);
+
+    return hits > 0
+        && after.get("cache_miss") === 0
+        && after.get("local_storage_write") === 0
+        && ["stats_zeroed_timestamp", "files_in_cache", "cache_size_kibibyte"].every(isSame);
+}
+
 export function cacheDir(ccacheVariant: string): string {
     const ghWorkSpace = process.env.GITHUB_WORKSPACE || "unreachable, make ncc happy";
     if (ccacheVariant === "ccache") {

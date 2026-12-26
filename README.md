@@ -96,6 +96,10 @@ This action is based on https://cristianadam.eu/20200113/speeding-up-c-plus-plus
 In a nutshell, the `.ccache` folder is configured in the runner path and the folder is persisted and reloaded using [`cache`](https://github.com/actions/toolkit/tree/main/packages/cache).
 For more details see: https://docs.github.com/en/free-pro-team@latest/actions/guides/caching-dependencies-to-speed-up-workflows.
 
+With ccache, no new cache is saved if the job only had cache hits and left the restored cache unchanged. The next job
+restores the same cache again. A new cache is always saved with sccache, with `evict-old-files`, with ccache older than
+4.7, and if the cache directory already had files before the restore.
+
 ## Support
 
 ccache-action is developed and maintained in spare time. If you find it useful, please consider supporting its development:
